@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wave Superposition</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="back" href="index.html">← Home</a>
+  <h1>Wave superposition</h1>
+  <p class="subtitle">When waves overlap, their displacements add: <b style="color:var(--purple)">y</b> = <b style="color:var(--blue)">y₁</b> + <b style="color:var(--orange)">y₂</b></p>
+</header>
+
+<main class="layout">
+  <section class="panel">
+    <canvas id="scene" style="aspect-ratio:4/3" aria-label="Wave 1, wave 2 and their sum"></canvas>
+  </section>
+
+  <aside class="panel">
+    <h2>Mode</h2>
+    <div class="modes" id="modes">
+      <label><input type="radio" name="mode" value="same" checked> Pulses – same side</label>
+      <label><input type="radio" name="mode" value="opposite"> Pulses – opposite sides</label>
+      <label><input type="radio" name="mode" value="sine"> Sine waves</label>
+    </div>
+
+    <div class="control">
+      <div class="row"><label for="phase">Phase φ</label><span class="value" id="phase-val"></span></div>
+      <input id="phase" type="range" min="0" max="2" step="0.05" value="0">
+    </div>
+    <div class="control">
+      <div class="row"><label for="ratio">f₂ / f₁</label><span class="value" id="ratio-val"></span></div>
+      <input id="ratio" type="range" min="1" max="1.5" step="0.05" value="1">
+    </div>
+    <div class="control">
+      <div class="row"><label for="amp">Amplitude A₂</label><span class="value" id="amp-val"></span></div>
+      <input id="amp" type="range" min="0" max="1" step="0.1" value="1">
+    </div>
+
+    <div class="buttons">
+      <button class="primary" id="pause">Pause</button>
+      <button id="restart">Restart</button>
+    </div>
+    <ul class="legend">
+      <li><span class="dot" style="background:var(--blue)"></span>Wave 1</li>
+      <li><span class="dot" style="background:var(--orange)"></span>Wave 2</li>
+      <li><span class="dot" style="background:var(--purple)"></span>Sum: what the medium actually does</li>
+    </ul>
+    <p class="hint">Phase and f₂/f₁ apply to sine waves. Shortcuts: <kbd>Space</kbd> pause · <kbd>R</kbd> restart</p>
+  </aside>
+</main>
+
+<script>
+const N = 600;
+const XMIN = -10, XMAX = 10;
+const X0 = 7, C = 3, W = 1;            // pulse start position, speed, width
+const PULSE_CYCLE = 2 * X0 / C;        // time for the pulses to swap places
+const K = 2 * Math.PI / 6;             // sine wavenumber (wavelength 6)
+const X = Array.from({ length: N }, (_, i) => XMIN + (XMAX - XMIN) * i / (N - 1));
+
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+const sliders = { phase: document.getElementById("phase"), ratio: document.getElementById("ratio"), amp: document.getElementById("amp") };
+let state = { t: 0, paused: false, mode: "same" };
+
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const val = (k) => parseFloat(sliders[k].value);
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = canvas.clientWidth * dpr;
+  canvas.height = canvas.clientHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function waves(mode, t, phase, ratio, a2) {
+  if (mode !== "sine") {
+    const tc = t % PULSE_CYCLE;
+    const sign = mode === "same" ? 1 : -1;
+    const y1 = X.map((x) => Math.exp(-(((x - (-X0 + C * tc)) / W) ** 2)));
+    const y2 = X.map((x) => sign * a2 * Math.exp(-(((x - (X0 - C * tc)) / W) ** 2)));
+    return [y1, y2];
+  }
+  const w = K * C;
+  const y1 = X.map((x) => Math.sin(K * x - w * t));
+  const y2 = X.map((x) => a2 * Math.sin(ratio * (K * x - w * t) + phase * Math.PI));
+  return [y1, y2];
+}
+
+function describe(mode, y1, y2, phase, ratio) {
+  const overlap = Math.max(...y1.map((v, i) => Math.min(Math.abs(v), Math.abs(y2[i]))));
+  if (mode !== "sine") {
+    if (overlap < 0.3) return ["", ""];
+    return mode === "same" ? ["Constructive!", css("--green")] : ["Destructive!", css("--red")];
+  }
+  if (ratio > 1) return ["Beats", css("--purple")];
+  const d = Math.min(phase % 2, 2 - (phase % 2));
+  if (d < 0.15) return ["Constructive (in phase)", css("--green")];
+  if (d > 0.85) return ["Destructive (out of phase)", css("--red")];
+  return ["Partial", css("--muted")];
+}
+
+function drawPanel(top, h, title, curves, verdict) {
+  const w = canvas.clientWidth;
+  const left = 36, right = w - 8;
+  const px = (x) => left + (x - XMIN) / (XMAX - XMIN) * (right - left);
+  const py = (y) => top + h / 2 - y / 2.3 * (h / 2);
+
+  ctx.strokeStyle = css("--grid");
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left, top, right - left, h);
+  ctx.fillStyle = css("--muted");
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const yt of [-2, -1, 0, 1, 2]) {
+    ctx.fillText(yt, left - 6, py(yt));
+    if (yt === 0) {
+      ctx.strokeStyle = css("--muted");
+      ctx.beginPath(); ctx.moveTo(left, py(0)); ctx.lineTo(right, py(0)); ctx.stroke();
+    }
+  }
+
+  for (const { y, color, width, dash } of curves) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash || []);
+    ctx.beginPath();
+    y.forEach((v, i) => (i ? ctx.lineTo(px(X[i]), py(v)) : ctx.moveTo(px(X[i]), py(v))));
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillStyle = curves[curves.length - 1].color;
+  ctx.fillText(title, left + 8, top + 6);
+  if (verdict && verdict[0]) {
+    ctx.textAlign = "right";
+    ctx.font = "bold 16px system-ui, sans-serif";
+    ctx.fillStyle = verdict[1];
+    ctx.fillText(verdict[0], right - 8, top + 6);
+  }
+}
+
+function draw() {
+  const phase = val("phase"), ratio = val("ratio"), amp = val("amp");
+  const [y1, y2] = waves(state.mode, state.t, phase, ratio, amp);
+  const sum = y1.map((v, i) => v + y2[i]);
+  const blue = css("--blue"), orange = css("--orange"), purple = css("--purple");
+  const hTotal = canvas.clientHeight;
+  const gap = 10, h = (hTotal - 2 * gap - 4) / 3;
+  ctx.clearRect(0, 0, canvas.clientWidth, hTotal);
+  drawPanel(2, h, "Wave 1: y₁", [{ y: y1, color: blue, width: 3 }]);
+  drawPanel(2 + h + gap, h, "Wave 2: y₂", [{ y: y2, color: orange, width: 3 }]);
+  drawPanel(2 + 2 * (h + gap), h, "Sum: y = y₁ + y₂", [
+    { y: y1, color: blue, width: 1, dash: [5, 5] },
+    { y: y2, color: orange, width: 1, dash: [5, 5] },
+    { y: sum, color: purple, width: 3.5 },
+  ], describe(state.mode, y1, y2, phase, ratio));
+}
+
+function updateLabels() {
+  document.getElementById("phase-val").textContent = `${val("phase").toFixed(2)} π`;
+  document.getElementById("ratio-val").textContent = val("ratio").toFixed(2);
+  document.getElementById("amp-val").textContent = val("amp").toFixed(1);
+}
+
+function togglePause() {
+  state.paused = !state.paused;
+  document.getElementById("pause").textContent = state.paused ? "Play" : "Pause";
+}
+
+for (const k in sliders) sliders[k].addEventListener("input", updateLabels);
+document.getElementById("modes").addEventListener("change", (e) => { state.mode = e.target.value; state.t = 0; });
+document.getElementById("pause").addEventListener("click", togglePause);
+document.getElementById("restart").addEventListener("click", () => { state.t = 0; });
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space") { e.preventDefault(); togglePause(); }
+  if (e.key === "r" || e.key === "R") state.t = 0;
+});
+window.addEventListener("resize", resize);
+
+let last = performance.now();
+function loop(now) {
+  if (!state.paused) state.t += Math.min((now - last) / 1000, 0.05);
+  last = now;
+  draw();
+  requestAnimationFrame(loop);
+}
+resize();
+updateLabels();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
