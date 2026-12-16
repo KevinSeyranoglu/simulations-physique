@@ -131,3 +131,12 @@ kbd {
 .card .links a.main { background: var(--heading); color: var(--card); border-color: var(--heading); }
 
 footer { color: var(--muted); font-size: 0.85rem; padding-bottom: 24px; }
+
+/* --- additions for the course_maker apps -------------------------------- */
+.toggles { display: grid; gap: 6px; margin: 12px 0; font-size: 0.95rem; }
+.toggles label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--border); }
+.subpanel { margin-top: 12px; }
+.subpanel h3 { margin: 0 0 4px; font-size: 0.95rem; color: var(--heading); }
+.card .course { color: var(--muted); font-size: 0.85rem; margin: -4px 0 8px; }
+canvas.interactive { cursor: crosshair; touch-action: none; }

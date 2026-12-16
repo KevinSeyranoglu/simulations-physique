@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les fentes de Young</title>
+<meta name="description" content="Changez λ, d, a et L et regardez les franges bouger. Bouchez une fente, comparez avec la somme des intensités, et suivez la différence de marche en un point de l'écran.">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+  <a class="back" href="../index.html">← Accueil</a>
+  <h1>Les fentes de Young</h1>
+  <p class="subtitle">Deux ondes cohérentes se superposent sur l'écran. Prédisez d'abord, puis vérifiez avec les curseurs.</p>
+</header>
+
+<main class="layout">
+  <section class="panel">
+    <canvas id="scene" class="interactive" style="aspect-ratio:4/3"
+            aria-label="Figure d'interférence sur l'écran et graphique de l'intensité en fonction de la position"></canvas>
+    <ul class="legend">
+      <li><span class="dot" id="dot-main"></span><span id="leg-main">Deux fentes</span></li>
+      <li><span class="dot" style="background:var(--muted)"></span>Enveloppe de diffraction (× 4)</li>
+      <li><span class="dot" style="background:var(--orange)"></span>Somme des intensités, sans interférence (2 I₁)</li>
+    </ul>
+  </section>
+
+  <aside class="panel">
+    <h2>Paramètres</h2>
+    <div class="control">
+      <div class="row"><label for="lam"><span class="swatch" id="swatch"></span>Longueur d'onde λ</label><span class="value" id="lam-val"></span></div>
+      <input id="lam" type="range" min="380" max="750" step="5" value="550">
+    </div>
+    <div class="control">
+      <div class="row"><label for="d">Distance entre les fentes d</label><span class="value" id="d-val"></span></div>
+      <input id="d" type="range" min="0.05" max="1" step="0.01" value="0.25">
+    </div>
+    <div class="control">
+      <div class="row"><label for="a">Largeur d'une fente a</label><span class="value" id="a-val"></span></div>
+      <input id="a" type="range" min="0.01" max="0.2" step="0.005" value="0.05">
+    </div>
+    <div class="control">
+      <div class="row"><label for="L">Distance fentes–écran L</label><span class="value" id="L-val"></span></div>
+      <input id="L" type="range" min="0.5" max="3" step="0.05" value="1.2">
+    </div>
+
+    <div class="toggles">
+      <label><input type="checkbox" id="one"> Boucher une fente</label>
+      <label><input type="checkbox" id="sum"> Somme des intensités (sans interférence)</label>
+      <label><input type="checkbox" id="env" checked> Enveloppe de diffraction</label>
+    </div>
+
+    <div class="readout" id="readout"></div>
+    <div class="ratio" id="status"></div>
+
+    <div class="subpanel">
+      <h3>Champs au point sondé</h3>
+      <canvas id="phasors" style="aspect-ratio:2/1" aria-label="Addition des champs des deux fentes (vecteurs de Fresnel)"></canvas>
+    </div>
+
+    <div class="buttons">
+      <button id="missing">Ordres manquants (d = 4a)</button>
+      <button id="reset">Réinitialiser</button>
+    </div>
+    <p class="hint">Glissez sur le graphique pour déplacer la sonde.<br>
+      Raccourcis : <kbd>F</kbd> boucher une fente · <kbd>S</kbd> somme · <kbd>E</kbd> enveloppe ·
+      <kbd>←</kbd> <kbd>→</kbd> sonde · <kbd>R</kbd> réinitialiser</p>
+  </aside>
+</main>
+
+<script src="../kit.js"></script>
+<script src="physics.js"></script>
+<script>
+// Physique : physics.js (vérifié contre sim.py). Ce script ne fait que dessiner.
+// Intensités en unités de I₁(0), l'intensité au centre avec UNE fente :
+//   une fente : I = I₁(0)·env ;  deux fentes : I = 4 I₁(0)·cos²·env ;  sans interférence : 2 I₁(0)·env.
+const HALF = 25e-3;            // demi-largeur de l'écran affiché (m), comme sim.py
+const I_TOP = 4.4;             // haut de l'axe des intensités
+const nm = 1e-9, mm = 1e-3;
+
+const canvas = document.getElementById("scene");
+const ctx = Kit.fitCanvas(canvas);
+const pcanvas = document.getElementById("phasors");
+const pctx = Kit.fitCanvas(pcanvas);
+
+const lam = Kit.slider("lam", (v) => `${v} nm`);
+const d = Kit.slider("d", (v) => `${Kit.fmt(v, 2)} mm`);
+const a = Kit.slider("a", (v) => `${Kit.fmt(v, 3)} mm`);
+const L = Kit.slider("L", (v) => `${Kit.fmt(v, 2)} m`);
+const toggles = {};
+for (const k of ["one", "sum", "env"]) toggles[k] = document.getElementById(k);
+
+const params = () => ({ lam: lam() * nm, d: d() * mm, a: a() * mm, L: L() });
+let probe = Physics.fringeSpacing(550 * nm, 1.2, 0.25 * mm);   // sonde sur la 1re frange brillante
+
+// ------------------------------------------------------------------ géométrie du graphique
+function frame() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const left = 44, right = w - 12;
+  const stripTop = 22, stripH = Math.max(36, 0.14 * h);
+  const top = stripTop + stripH + 30, bottom = h - 36;
+  return {
+    w, h, left, right, stripTop, stripH, top, bottom,
+    px: (y) => left + (y + HALF) / (2 * HALF) * (right - left),
+    py: (I) => bottom - I / I_TOP * (bottom - top),
+    toY: (x) => ((x - left) / (right - left)) * 2 * HALF - HALF,
+  };
+}
+
+function lineColor(rgb) {      // couleur de λ, normalisée pour rester visible (violet, rouge profond)
+  const m = Math.max(...rgb, 1e-6);
+  return `rgb(${rgb.map((c) => Math.round(255 * c / m)).join(",")})`;
+}
+
+function curve(F, I, color, width, dash) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  for (let x = F.left; x <= F.right; x++) {
+    const v = I(F.toY(x));
+    x === F.left ? ctx.moveTo(x, F.py(v)) : ctx.lineTo(x, F.py(v));
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function text(t, x, y, color, align = "center", font = "12px system-ui, sans-serif", base = "middle") {
+  ctx.fillStyle = color;
+  ctx.font = font;
+  ctx.textAlign = align;
+  ctx.textBaseline = base;
+  ctx.fillText(t, x, y);
+}
+
+// ------------------------------------------------------------------ dessin
+function draw() {
+  const p = params(), F = frame();
+  const one = toggles.one.checked;
+  const rgb = Physics.wavelengthToRGB(lam());
+  const col = lineColor(rgb);
+  const muted = Kit.css("--muted"), textC = Kit.css("--text"), grid = Kit.css("--grid");
+  const env = (y) => Physics.envelope(y, p.lam, p.a, p.L);
+  const I = (y) => (one ? 1 : 4 * Physics.interference(y, p.lam, p.d, p.L)) * env(y);
+  ctx.clearRect(0, 0, F.w, F.h);
+
+  // écran : ce que l'on voit (luminosité ∝ I, même échelle avec une ou deux fentes)
+  text("Écran", F.left, F.stripTop - 10, muted, "left");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(F.left, F.stripTop, F.right - F.left, F.stripH);
+  const m = Math.max(...rgb, 1e-6);
+  for (let x = F.left; x < F.right; x++) {
+    const b = Math.sqrt(Math.min(I(F.toY(x + 0.5)) / 4, 1));      // racine : perception de la luminosité
+    ctx.fillStyle = `rgb(${rgb.map((c) => Math.round(255 * b * c / m)).join(",")})`;
+    ctx.fillRect(x, F.stripTop, 1, F.stripH);
+  }
+
+  // axes et grille
+  ctx.lineWidth = 1;
+  for (let yt = -20; yt <= 20; yt += 5) {
+    const x = F.px(yt * mm);
+    ctx.strokeStyle = grid;
+    ctx.beginPath(); ctx.moveTo(x, F.top); ctx.lineTo(x, F.bottom); ctx.stroke();
+    text(Kit.fmt(yt, 0), x, F.bottom + 12, muted);
+  }
+  for (let it = 0; it <= 4; it++) {
+    const y = F.py(it);
+    ctx.strokeStyle = it === 0 ? muted : grid;
+    ctx.beginPath(); ctx.moveTo(F.left, y); ctx.lineTo(F.right, y); ctx.stroke();
+    text(String(it), F.left - 8, y, muted, "right");
+  }
+  text("y (mm)", F.right, F.bottom + 27, muted, "right");
+  text("I / I₁(0)", F.left - 36, F.top - 16, muted, "left");
+
+  // ordres m : prédiction d sin θ = m λ (lignes pointillées)
+  if (!one) {
+    const gap = F.px(Physics.fringeSpacing(p.lam, p.L, p.d)) - F.px(0);
+    const every = Math.max(1, Math.ceil(30 / gap));          // étiquettes lisibles sur un petit écran
+    for (let k = -3; k <= 3; k++) {
+      const ym = Physics.brightPosition(k, p.lam, p.d, p.L);
+      if (!(Math.abs(ym) < HALF)) continue;
+      const x = F.px(ym);
+      ctx.strokeStyle = Kit.css("--blue");
+      ctx.globalAlpha = 0.6;
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath(); ctx.moveTo(x, F.top); ctx.lineTo(x, F.bottom); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      if (k % every === 0) text(`m=${k}`, x, F.top - 6, Kit.css("--blue"), "center", "11px system-ui, sans-serif", "bottom");
+    }
+  }
+
+  // courbes
+  if (toggles.sum.checked && !one) curve(F, (y) => 2 * env(y), Kit.css("--orange"), 2, [6, 4]);
+  if (toggles.env.checked && !one) curve(F, (y) => 4 * env(y), muted, 1.5, [4, 4]);
+  curve(F, I, col, 2.5);
+
+  // interfrange Δy = λL/d
+  const dy = Physics.fringeSpacing(p.lam, p.L, p.d);
+  if (!one && F.px(dy) - F.px(0) > 24 && dy < HALF) {
+    const yA = F.py(4.18);
+    Kit.arrow(ctx, F.px(0), yA, F.px(dy), yA, Kit.css("--red"), 2);
+    Kit.arrow(ctx, F.px(dy), yA, F.px(0), yA, Kit.css("--red"), 2);
+    text("Δy", F.px(dy) + 6, yA, Kit.css("--red"), "left", "bold 13px system-ui, sans-serif");
+  }
+
+  // sonde
+  const xp = F.px(probe), Ip = I(probe);
+  ctx.strokeStyle = textC;
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(xp, F.stripTop); ctx.lineTo(xp, F.stripTop + F.stripH); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(xp, F.top); ctx.lineTo(xp, F.bottom); ctx.stroke();
+  ctx.fillStyle = textC;
+  ctx.beginPath(); ctx.arc(xp, F.py(Ip), 5, 0, 2 * Math.PI); ctx.fill();
+
+  drawPhasors(p, one);
+  panel(p, one, Ip, dy, col);
+}
+
+// vecteurs de Fresnel : chaque fente donne un champ d'amplitude √env ; déphasage Δφ entre les deux
+function drawPhasors(p, one) {
+  const w = pcanvas.clientWidth, h = pcanvas.clientHeight;
+  pctx.clearRect(0, 0, w, h);
+  const A = Math.sqrt(Physics.envelope(probe, p.lam, p.a, p.L));
+  const phi = Physics.phaseDifference(probe, p.lam, p.d, p.L);
+  const s = Math.min(w / 4.6, h / 2.6);                // deux amplitudes bout à bout doivent tenir
+  const ox = w / 2 - s, oy = h / 2 - 6;
+  const e1 = [ox + s * A, oy];
+  const e2 = [e1[0] + s * A * Math.cos(phi), e1[1] - s * A * Math.sin(phi)];
+  const blue = Kit.css("--blue"), orange = Kit.css("--orange"), purple = Kit.css("--purple");
+  pctx.strokeStyle = Kit.css("--grid");
+  pctx.lineWidth = 1;
+  pctx.beginPath(); pctx.moveTo(0, oy); pctx.lineTo(w, oy); pctx.stroke();
+  pctx.font = "bold 13px system-ui, sans-serif";
+  pctx.textBaseline = "middle";
+  pctx.textAlign = "center";
+  const tag = (t, x, y, c) => { pctx.fillStyle = c; pctx.fillText(t, x, y); };
+  if (!one) {
+    // résultante dessinée légèrement décalée : visible même quand E₁ et E₂ sont alignés
+    const off = 12;
+    Kit.arrow(pctx, ox, oy + off, e2[0], e2[1] + off, purple, 2.5);
+    tag("E", (ox + e2[0]) / 2, (oy + e2[1]) / 2 + off + 11, purple);
+    Kit.arrow(pctx, ...e1, ...e2, orange, 3);
+    tag("E₂", e2[0] + 14 * Math.cos(phi), e2[1] - 14 * Math.sin(phi), orange);
+  }
+  Kit.arrow(pctx, ox, oy, ...e1, blue, 3);
+  tag("E₁", (ox + e1[0]) / 2, oy - 11, blue);
+  pctx.font = "12px system-ui, sans-serif";
+  pctx.textAlign = "left";
+  pctx.textBaseline = "top";
+  pctx.fillStyle = Kit.css("--muted");
+  pctx.fillText(one ? "Une fente : E = E₁" : `Δφ = ${Kit.fmt(phi / Math.PI, 2)} π`, 4, 2);
+}
+
+function panel(p, one, Ip, dy, col) {
+  document.getElementById("swatch").style.background = col;
+  document.getElementById("dot-main").style.background = col;
+  document.getElementById("leg-main").textContent = one ? "Une seule fente" : "Deux fentes";
+  const delta = Physics.pathDifference(probe, p.d, p.L);
+  const theta = Math.asin(Physics.sinTheta(probe, p.L)) * 180 / Math.PI;
+  const phiPi = Physics.phaseDifference(probe, p.lam, p.d, p.L) / Math.PI;
+  document.getElementById("readout").textContent =
+    `Δy = λL/d\n   = ${lam()} nm × ${Kit.fmt(L(), 2)} m / ${Kit.fmt(d(), 2)} mm\n   = ${Kit.fmt(dy / mm, 2)} mm\n\n` +
+    `Sonde : y = ${Kit.fmt(probe / mm, 2)} mm\n` +
+    `θ = ${Kit.fmt(theta, 3)}°\n` +
+    `δ = d sin θ = ${Kit.fmt(delta / nm, 0)} nm\n  = ${Kit.fmt(delta / p.lam, 2)} λ\n` +
+    `Δφ = 2π δ/λ = ${Kit.fmt(phiPi, 2)} π\n` +
+    `I / I₁(0) = ${Kit.fmt(Ip, 2)}`;
+  const ratio = p.d / p.a, n = Math.round(ratio);
+  let status = "";
+  if (p.a >= p.d) status = "a ≥ d : les fentes se chevauchent (non physique)";
+  else if (!one && n >= 2 && n <= 12 && Math.abs(ratio - n) < 1e-6) status = `d/a = ${n} → ordres ±${n}, ±${2 * n}… manquants`;
+  document.getElementById("status").textContent = status;
+}
+
+// ------------------------------------------------------------------ interactions
+function setProbeFromEvent(e) {
+  const F = frame(), r = canvas.getBoundingClientRect();
+  const x = e.clientX - r.left;
+  if (x >= F.left && x <= F.right) probe = F.toY(x);
+}
+canvas.addEventListener("pointerdown", (e) => {
+  setProbeFromEvent(e);
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* le glisser continue sans capture */ }
+});
+canvas.addEventListener("pointermove", (e) => { if (e.buttons) setProbeFromEvent(e); });
+
+function moveProbe(step) { probe = Math.max(-HALF, Math.min(HALF, probe + step)); }
+function toggle(id) { toggles[id].checked = !toggles[id].checked; }
+function reset() {
+  [lam, d, a, L].forEach((s) => s.reset());
+  toggles.one.checked = toggles.sum.checked = false;
+  toggles.env.checked = true;
+  probe = Physics.fringeSpacing(lam() * nm, L(), d() * mm);
+}
+function missingOrders() { d.set(0.2); a.set(0.05); }
+
+document.getElementById("reset").addEventListener("click", reset);
+document.getElementById("missing").addEventListener("click", missingOrders);
+Kit.keys({
+  f: () => toggle("one"), s: () => toggle("sum"), e: () => toggle("env"), r: reset,
+  ArrowLeft: () => moveProbe(-0.1 * mm), ArrowRight: () => moveProbe(0.1 * mm),
+});
+Kit.loop(draw);
+</script>
+</body>
+</html>
