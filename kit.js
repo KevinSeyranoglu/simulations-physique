@@ -13,6 +13,12 @@ const Kit = (() => {
     return lang() === "fr" ? s.replace(".", ",") : s;
   }
 
+  // Number with n significant figures (fixed notation), decimal comma in French.
+  function sig(x, n = 3) {
+    if (!Number.isFinite(x) || x === 0) return fmt(x, n - 1);
+    return fmt(x, Math.max(0, n - 1 - Math.floor(Math.log10(Math.abs(x)))));
+  }
+
   // Size the canvas backing store to its CSS size × devicePixelRatio; drawing stays in CSS pixels.
   function fitCanvas(canvas) {
     const ctx = canvas.getContext("2d");
@@ -81,5 +87,5 @@ const Kit = (() => {
     requestAnimationFrame(frame);
   }
 
-  return { lang, css, fmt, fitCanvas, arrow, slider, keys, loop };
+  return { lang, css, fmt, sig, fitCanvas, arrow, slider, keys, loop };
 })();

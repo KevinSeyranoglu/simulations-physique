@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>La force centripète</title>
-<meta name="description" content="Une balle tourne au bout d'une ficelle. Observez la vitesse et la force, changez v, r et m, puis coupez la ficelle.">
+<meta name="description" content="Une balle tourne au bout d'une corde. Observez la vitesse et la force, changez v, r et m, puis coupez la corde.">
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
@@ -43,7 +43,7 @@
     </div>
 
     <div class="buttons">
-      <button class="primary" id="cut">Couper la ficelle</button>
+      <button class="primary" id="cut">Couper la corde</button>
       <button id="reset">Réinitialiser</button>
     </div>
     <p class="hint">Raccourcis : <kbd>C</kbd> couper · <kbd>R</kbd> réinitialiser</p>
@@ -56,7 +56,8 @@
 // Physique : physics.js (vérifié contre sim.py). Ce script ne fait qu'animer et dessiner.
 const LIM = 3.5;        // demi-largeur de la zone affichée (m)
 const V_SCALE = 0.35;   // longueur de flèche par m/s
-const F_SCALE = 0.12;   // longueur de flèche par N
+const F_SCALE = 0.10;   // longueur de flèche par N (proportionnelle : v × 2 ⇒ flèche × 4)
+const F_MAX_LEN = 2.4;  // au-delà, la flèche sortirait de la vue : tronquée et marquée « F* »
 const DEFAULTS = { v: 2, r: 1, m: 1 };
 const F_REF = Physics.force(DEFAULTS.m, DEFAULTS.v, DEFAULTS.r);
 
@@ -150,13 +151,14 @@ function draw() {
   ctx.strokeStyle = css("--text");
   ctx.beginPath(); ctx.moveTo(cx - 8, cy); ctx.lineTo(cx + 8, cy); ctx.moveTo(cx, cy - 8); ctx.lineTo(cx, cy + 8); ctx.stroke();
 
-  let pos, vel, F, fVec;
+  let pos, vel, F, fVec, clipped = false;
   if (!state.cut) {
     const th = state.theta;
     pos = Physics.position(th, r);
     vel = Physics.velocity(th, v);
     F = Physics.force(m, v, r);
-    const fLen = Math.min(F * F_SCALE, 0.9 * r);
+    clipped = F * F_SCALE > F_MAX_LEN;
+    const fLen = Math.min(F * F_SCALE, F_MAX_LEN);
     fVec = [-pos[0] / r * fLen, -pos[1] / r * fLen];
     ctx.strokeStyle = css("--muted");
     ctx.lineWidth = 2;
@@ -184,13 +186,14 @@ function draw() {
     drawArrow(pos, fVec, css("--red"));
     // à côté de la flèche, du côté opposé à v
     const tx = vel[0] / v, ty = vel[1] / v;
-    label("F", [pos[0] + fVec[0] * 0.6 - tx * 0.3, pos[1] + fVec[1] * 0.6 - ty * 0.3], css("--red"));
+    label(clipped ? "F*" : "F", [pos[0] + fVec[0] * 0.6 - tx * 0.3, pos[1] + fVec[1] * 0.6 - ty * 0.3], css("--red"));
   }
 
   // panneau de droite
   document.getElementById("readout").textContent = state.cut
-    ? "Ficelle coupée !\nF = 0 → mouvement en ligne droite\n(1re loi de Newton : inertie)"
-    : `F = m v² / r\n  = ${Kit.fmt(m, 1)} × ${Kit.fmt(v, 1)}² / ${Kit.fmt(r, 2)}\n  = ${Kit.fmt(F, 1)} N\na = v² / r = ${Kit.fmt(Physics.centripetalAcceleration(v, r), 1)} m/s²`;
+    ? "Corde coupée !\nF = 0 → mouvement en ligne droite\n(1re loi de Newton : inertie)"
+    : `F = m v² / r\n  = ${Kit.fmt(m, 1)} × ${Kit.fmt(v, 1)}² / ${Kit.fmt(r, 2)}\n  = ${Kit.sig(F, 3)} N\na = v² / r = ${Kit.sig(Physics.centripetalAcceleration(v, r), 3)} m/s²`
+      + (clipped ? "\n* flèche F tronquée (hors échelle)" : "");
   const max = Math.max(F, F_REF) * 1.25;
   document.getElementById("bar-ref").style.width = (F_REF / max * 100) + "%";
   document.getElementById("bar-now").style.width = (F / max * 100) + "%";

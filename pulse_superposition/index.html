@@ -22,8 +22,8 @@
   <aside class="panel">
     <h2>Mode</h2>
     <div class="modes" id="modes">
-      <label><input type="radio" name="mode" value="same" checked> Pulses – same side</label>
-      <label><input type="radio" name="mode" value="opposite"> Pulses – opposite sides</label>
+      <label><input type="radio" name="mode" value="same" checked> Pulses – both up</label>
+      <label><input type="radio" name="mode" value="opposite"> Pulses – one up, one down</label>
       <label><input type="radio" name="mode" value="sine"> Sine waves</label>
     </div>
 
@@ -91,13 +91,15 @@ function waves(mode, t, phase, ratio, a2) {
   return [y1, y2];
 }
 
-function describe(mode, y1, y2, phase, ratio) {
+function describe(mode, y1, y2, phase, ratio, a2) {
   const overlap = Math.max(...y1.map((v, i) => Math.min(Math.abs(v), Math.abs(y2[i]))));
   if (mode !== "sine") {
     if (overlap < 0.3) return ["", ""];
     return mode === "same" ? ["Constructive!", css("--green")] : ["Destructive!", css("--red")];
   }
-  if (ratio > 1) return ["Beats", css("--purple")];
+  if (a2 < 0.05) return ["", ""];                                   // only one wave
+  if (ratio > 1) return ratio <= 1.2 ? ["Beats", css("--purple")]    // slow envelope only if f₂ ≈ f₁
+                                     : ["Different frequencies", css("--muted")];
   const d = Math.min(phase % 2, 2 - (phase % 2));
   if (d < 0.15) return ["Constructive (in phase)", css("--green")];
   if (d > 0.85) return ["Destructive (out of phase)", css("--red")];
@@ -162,7 +164,7 @@ function draw() {
     { y: y1, color: blue, width: 1, dash: [5, 5] },
     { y: y2, color: orange, width: 1, dash: [5, 5] },
     { y: sum, color: purple, width: 3.5 },
-  ], describe(state.mode, y1, y2, phase, ratio));
+  ], describe(state.mode, y1, y2, phase, ratio, amp));
 }
 
 function updateLabels() {
