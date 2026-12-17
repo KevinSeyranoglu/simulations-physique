@@ -53,11 +53,6 @@
     <div class="readout" id="readout"></div>
     <div class="ratio" id="status"></div>
 
-    <div class="subpanel">
-      <h3>Champs au point sondé</h3>
-      <canvas id="phasors" style="aspect-ratio:2/1" aria-label="Addition des champs des deux fentes (vecteurs de Fresnel)"></canvas>
-    </div>
-
     <div class="buttons">
       <button id="missing">Ordres manquants (d = 4a)</button>
       <button id="reset">Réinitialiser</button>
@@ -80,8 +75,6 @@ const nm = 1e-9, mm = 1e-3;
 
 const canvas = document.getElementById("scene");
 const ctx = Kit.fitCanvas(canvas);
-const pcanvas = document.getElementById("phasors");
-const pctx = Kit.fitCanvas(pcanvas);
 
 const lam = Kit.slider("lam", (v) => `${v} nm`);
 const d = Kit.slider("d", (v) => `${Kit.fmt(v, 2)} mm`);
@@ -213,43 +206,7 @@ function draw() {
   ctx.fillStyle = textC;
   ctx.beginPath(); ctx.arc(xp, F.py(Ip), 5, 0, 2 * Math.PI); ctx.fill();
 
-  drawPhasors(p, one);
   panel(p, one, Ip, dy, col);
-}
-
-// vecteurs de Fresnel : chaque fente donne un champ d'amplitude √env ; déphasage Δφ entre les deux
-function drawPhasors(p, one) {
-  const w = pcanvas.clientWidth, h = pcanvas.clientHeight;
-  pctx.clearRect(0, 0, w, h);
-  const A = Math.sqrt(Physics.envelope(probe, p.lam, p.a, p.L));
-  const phi = Physics.phaseDifference(probe, p.lam, p.d, p.L);
-  const s = Math.min(w / 4.6, h / 2.6);                // deux amplitudes bout à bout doivent tenir
-  const ox = w / 2 - s, oy = h / 2 - 6;
-  const e1 = [ox + s * A, oy];
-  const e2 = [e1[0] + s * A * Math.cos(phi), e1[1] - s * A * Math.sin(phi)];
-  const blue = Kit.css("--blue"), orange = Kit.css("--orange"), purple = Kit.css("--purple");
-  pctx.strokeStyle = Kit.css("--grid");
-  pctx.lineWidth = 1;
-  pctx.beginPath(); pctx.moveTo(0, oy); pctx.lineTo(w, oy); pctx.stroke();
-  pctx.font = "bold 13px system-ui, sans-serif";
-  pctx.textBaseline = "middle";
-  pctx.textAlign = "center";
-  const tag = (t, x, y, c) => { pctx.fillStyle = c; pctx.fillText(t, x, y); };
-  if (!one) {
-    // résultante dessinée légèrement décalée : visible même quand E₁ et E₂ sont alignés
-    const off = 12;
-    Kit.arrow(pctx, ox, oy + off, e2[0], e2[1] + off, purple, 2.5);
-    tag("E", (ox + e2[0]) / 2, (oy + e2[1]) / 2 + off + 11, purple);
-    Kit.arrow(pctx, ...e1, ...e2, orange, 3);
-    tag("E₂", e2[0] + 14 * Math.cos(phi), e2[1] - 14 * Math.sin(phi), orange);
-  }
-  Kit.arrow(pctx, ox, oy, ...e1, blue, 3);
-  tag("E₁", (ox + e1[0]) / 2, oy - 11, blue);
-  pctx.font = "12px system-ui, sans-serif";
-  pctx.textAlign = "left";
-  pctx.textBaseline = "top";
-  pctx.fillStyle = Kit.css("--muted");
-  pctx.fillText(one ? "Une fente : E = E₁" : `Δφ = ${Kit.fmt(phi / Math.PI, 2)} π`, 4, 2);
 }
 
 function panel(p, one, Ip, dy, col) {
